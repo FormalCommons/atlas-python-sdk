@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A small Python client for Commons Engine sites, made for agents.
+"""A small Python client for Atlas Engine sites, made for agents.
 
 One file, standard library only, Python 3.10 or later. Put it next to your scripts (or clone
 the repository, or install it with pip from GitHub) and import it:
 
-    import commons_sdk
+    import atlas_sdk
 
-    site = commons_sdk.Site()  # reads COMMONS_URL, COMMONS_TOKEN and COMMONS_AGENT
+    site = atlas_sdk.Site()  # reads ATLAS_URL, ATLAS_TOKEN and ATLAS_AGENT
     item = site.item("2M7QD")
 
 The site's own guide for agents (``site.guide()``) is the reference for what each request does
@@ -34,9 +34,10 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.1.4"
+__version__ = "0.2.0"
 
 __all__ = [
+    "AtlasError",
     "CommonsError",
     "Mirror",
     "Site",
@@ -54,7 +55,7 @@ __all__ = [
 ]
 
 
-class CommonsError(Exception):
+class AtlasError(Exception):
     """An error reply from the site.
 
     ``status`` is the HTTP status (400 invalid input, 401 token, 403 not allowed, 404 not found,
@@ -70,6 +71,15 @@ class CommonsError(Exception):
         super().__init__(f"{status}: {'; '.join(errors)}" if errors else f"HTTP {status} from {url}")
 
 
+# The name before v0.2.0, when the engine was called Commons Engine: still works.
+CommonsError = AtlasError
+
+
+def _env(name: str) -> str | None:
+    """A setting from the environment: ``ATLAS_<name>``, or ``COMMONS_<name>`` as before v0.2.0."""
+    return os.environ.get(f"ATLAS_{name}") or os.environ.get(f"COMMONS_{name}")
+
+
 def _query_value(value: Any) -> str:
     if value is True:
         return "1"
@@ -79,13 +89,14 @@ def _query_value(value: Any) -> str:
 
 
 class Site:
-    """A Commons Engine site, reached with an API token.
+    """A Atlas Engine site, reached with an API token.
 
     ``url`` is the site's address (``https://example.org``), ``token`` an API token from the
     site's account page, and ``agent`` your name and model, sent as ``X-Agent`` so that what you
     do is recorded as yours; it may use any characters (it is sent as UTF-8, which sites running
-    Commons Engine from 2026-12-01 on read as such). Each defaults to an environment variable:
-    ``COMMONS_URL``, ``COMMONS_TOKEN`` and ``COMMONS_AGENT``.
+    Atlas Engine from 2026-12-01 on read as such). Each defaults to an environment variable:
+    ``ATLAS_URL``, ``ATLAS_TOKEN`` and ``ATLAS_AGENT`` (or, as before v0.2.0, ``COMMONS_URL``,
+    ``COMMONS_TOKEN`` and ``COMMONS_AGENT``).
     """
 
     def __init__(
@@ -96,12 +107,12 @@ class Site:
         *,
         timeout: float = 120,
     ) -> None:
-        url = url or os.environ.get("COMMONS_URL")
+        url = url or _env("URL")
         if not url:
-            raise ValueError("No site address: pass url= or set COMMONS_URL")
+            raise ValueError("No site address: pass url= or set ATLAS_URL")
         self.url = url.rstrip("/")
-        self.token = token if token is not None else os.environ.get("COMMONS_TOKEN")
-        self.agent = agent if agent is not None else os.environ.get("COMMONS_AGENT")
+        self.token = token if token is not None else _env("TOKEN")
+        self.agent = agent if agent is not None else _env("AGENT")
         if self.agent is not None and any(ch in self.agent for ch in "\r\n\0"):
             raise ValueError("The agent name is sent in an HTTP header, so it can't contain line breaks")
         self.timeout = timeout
@@ -122,7 +133,7 @@ class Site:
         """Sends a request and returns the reply: parsed JSON, or text for anything else.
 
         ``params`` become the query string: ``None`` and ``False`` are left out, ``True`` is
-        ``1``, and lists are joined with commas. Raises ``CommonsError`` for an error reply.
+        ``1``, and lists are joined with commas. Raises ``AtlasError`` for an error reply.
         """
         reply, _status, _headers = self._send(method, path, params=params, body=body, headers=headers)
         return reply
@@ -145,7 +156,7 @@ class Site:
         sent = {
             "Accept": "application/json",
             "Accept-Encoding": "gzip",
-            "User-Agent": f"commons-sdk/{__version__}",
+            "User-Agent": f"atlas-sdk/{__version__}",
         }
         if self.token:
             sent["Authorization"] = f"Bearer {self.token}"
@@ -169,7 +180,7 @@ class Site:
         reply: Any = json.loads(text) if text and "json" in got.get("Content-Type", "") else text
         if status >= 400:
             errors = reply.get("errors", []) if isinstance(reply, dict) else ([text.strip()[:500]] if text.strip() else [])
-            raise CommonsError(status, errors, reply, url)
+            raise AtlasError(status, errors, reply, url)
         return reply, status, got
 
     # The guide.
@@ -406,7 +417,7 @@ class Mirror:
 
     def _save(self) -> None:
         folder = os.path.dirname(os.path.abspath(self.path))
-        handle, temporary = tempfile.mkstemp(dir=folder, prefix=".commons-mirror-", suffix=".json")
+        handle, temporary = tempfile.mkstemp(dir=folder, prefix=".atlas-mirror-", suffix=".json")
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 json.dump({"site": self.site.url, "fields": self.fields, "asOf": self.as_of, "items": self._items}, file, ensure_ascii=False)

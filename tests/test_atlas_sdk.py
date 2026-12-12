@@ -1,4 +1,4 @@
-"""Tests for commons_sdk, against a small fake site served on localhost. Run with
+"""Tests for atlas_sdk, against a small fake site served on localhost. Run with
 ``python -m unittest`` from the repository's root."""
 
 import gzip
@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import commons_sdk as cs  # noqa: E402
+import atlas_sdk as atlas  # noqa: E402
 
 
 class FakeSite:
@@ -70,7 +70,7 @@ class SiteTest(unittest.TestCase):
     def setUp(self):
         self.fake = FakeSite()
         self.addCleanup(self.fake.close)
-        self.site = cs.Site(self.fake.url + "/", "ce_secret", "Tester (model)")
+        self.site = atlas.Site(self.fake.url + "/", "ce_secret", "Tester (model)")
 
     def last(self):
         return self.fake.requests[-1]
@@ -83,23 +83,29 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(request["headers"]["Authorization"], "Bearer ce_secret")
         self.assertEqual(request["headers"]["X-Agent"], "Tester (model)")
         self.assertEqual(request["headers"]["Accept-Encoding"], "gzip")
-        self.assertTrue(request["headers"]["User-Agent"].startswith("commons-sdk/"))
+        self.assertTrue(request["headers"]["User-Agent"].startswith("atlas-sdk/"))
 
     def test_reads_its_settings_from_the_environment(self):
-        env = {"COMMONS_URL": "https://example.org/", "COMMONS_TOKEN": "ce_env", "COMMONS_AGENT": "Env agent"}
+        env = {"ATLAS_URL": "https://example.org/", "ATLAS_TOKEN": "ce_env", "ATLAS_AGENT": "Env agent"}
         with mock.patch.dict(os.environ, env):
-            site = cs.Site()
+            site = atlas.Site()
         self.assertEqual((site.url, site.token, site.agent), ("https://example.org", "ce_env", "Env agent"))
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
-            cs.Site()
+            atlas.Site()
+        # As before v0.2.0, when the engine was called Commons Engine.
+        old = {"COMMONS_URL": "https://example.net", "COMMONS_TOKEN": "ce_old", "COMMONS_AGENT": "Old agent"}
+        with mock.patch.dict(os.environ, old, clear=True):
+            site = atlas.Site()
+        self.assertEqual((site.url, site.token, site.agent), ("https://example.net", "ce_old", "Old agent"))
+        self.assertIs(atlas.CommonsError, atlas.AtlasError)
 
     def test_sends_an_agent_name_in_any_script_as_utf8(self):
         self.fake.reply("GET", "/graph.json", (200, {}))
-        cs.Site(self.fake.url, "t", "Čech descent writer (model)").graph()
+        atlas.Site(self.fake.url, "t", "Čech descent writer (model)").graph()
         raw = self.last()["headers"]["X-Agent"]  # the fake server reads header bytes as Latin-1, like the site
         self.assertEqual(raw.encode("latin-1").decode("utf-8"), "Čech descent writer (model)")
         with self.assertRaises(ValueError):
-            cs.Site("https://example.org", "t", "Two\nlines")
+            atlas.Site("https://example.org", "t", "Two\nlines")
 
     def test_query_parameters(self):
         self.fake.reply("GET", "/proposals.json", (200, {}))
@@ -140,30 +146,30 @@ class SiteTest(unittest.TestCase):
 
     def test_errors_carry_the_status_and_the_sites_messages(self):
         self.fake.reply("POST", "/proposals.json", (409, {"errors": ["2M7QD has changed since revision 1."]}))
-        with self.assertRaises(cs.CommonsError) as caught:
-            self.site.propose(cs.change_item("2M7QD", 1, "T", "B"))
+        with self.assertRaises(atlas.AtlasError) as caught:
+            self.site.propose(atlas.change_item("2M7QD", 1, "T", "B"))
         self.assertEqual(caught.exception.status, 409)
         self.assertEqual(caught.exception.errors, ["2M7QD has changed since revision 1."])
         self.assertIn("409: 2M7QD has changed", str(caught.exception))
         self.fake.reply("GET", "/tag/ABCDE.json", (404, {"errors": ["Not found"], "proposed": {"proposal": 3}}))
-        with self.assertRaises(cs.CommonsError) as caught:
+        with self.assertRaises(atlas.AtlasError) as caught:
             self.site.item("ABCDE")
         self.assertEqual(caught.exception.body["proposed"], {"proposal": 3})
         self.fake.reply("GET", "/graph.json", (502, "Bad gateway"))
-        with self.assertRaises(cs.CommonsError) as caught:
+        with self.assertRaises(atlas.AtlasError) as caught:
             self.site.graph()
         self.assertEqual(caught.exception.errors, ["Bad gateway"])
 
     def test_proposing_one_change_or_several(self):
         self.fake.reply("POST", "/proposals.json", (201, {"id": 1}))
-        one = cs.new_item("Title", "Body.", ["algebra"])
+        one = atlas.new_item("Title", "Body.", ["algebra"])
         self.site.propose(one)
         self.assertEqual(self.last()["body"], {"title": "Title", "labels": ["algebra"], "body": "Body."})
         self.assertEqual(self.last()["query"], "")
         self.site.propose(one, title="A proposal", dry_run=True)
         self.assertEqual(self.last()["body"], {"changes": [one], "title": "A proposal"})
         self.assertEqual(self.last()["query"], "dryRun=1")
-        self.site.propose([one, cs.retarget("8HT4K", "new:x")], description="Why.", dry_run=True, effects=True, after=[4])
+        self.site.propose([one, atlas.retarget("8HT4K", "new:x")], description="Why.", dry_run=True, effects=True, after=[4])
         self.assertEqual(self.last()["body"], {"changes": [one, {"type": "retarget", "from": "8HT4K", "to": "new:x"}], "description": "Why."})
         self.assertEqual(self.last()["query"], "dryRun=1&effects=1&after=4")
         self.fake.reply("PUT", "/proposals/1.json", (200, {"id": 1}))
@@ -188,7 +194,7 @@ class MirrorTest(unittest.TestCase):
     def setUp(self):
         self.fake = FakeSite()
         self.addCleanup(self.fake.close)
-        self.site = cs.Site(self.fake.url, "t", "a")
+        self.site = atlas.Site(self.fake.url, "t", "a")
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = os.path.join(folder.name, "site.json")
@@ -215,15 +221,15 @@ class MirrorTest(unittest.TestCase):
         self.assertNotIn("BBBBB", mirror)
 
         # Saved: another copy picks up where this one left off.
-        again = cs.Mirror(self.site, self.path)
+        again = atlas.Mirror(self.site, self.path)
         self.assertEqual((again.as_of, sorted(again)), ("t3", ["AAAAA", "CCCCC"]))
 
     def test_a_copy_of_another_site_or_other_fields_starts_afresh(self):
         self.fake.reply("GET", "/items.json", (200, {"asOf": "t1", "items": [{"tag": "AAAAA", "revision": 1}]}))
         self.site.mirror(self.path)
-        self.assertEqual(cs.Mirror(self.site, self.path, ["body"]).as_of, None)
-        self.assertEqual(cs.Mirror(cs.Site("https://example.org", "t", "a"), self.path).as_of, None)
-        self.assertEqual(cs.Mirror(self.site, self.path, ["links", "body"]).as_of, "t1", "the order of fields doesn't matter")
+        self.assertEqual(atlas.Mirror(self.site, self.path, ["body"]).as_of, None)
+        self.assertEqual(atlas.Mirror(atlas.Site("https://example.org", "t", "a"), self.path).as_of, None)
+        self.assertEqual(atlas.Mirror(self.site, self.path, ["links", "body"]).as_of, "t1", "the order of fields doesn't matter")
 
     def test_syncs_of_one_file_take_turns_so_none_rolls_another_back(self):
         class StubSite:
@@ -236,7 +242,7 @@ class MirrorTest(unittest.TestCase):
                     self.before()
                 return self.replies.pop(0)
 
-        cs.Mirror(StubSite([{"asOf": "t0", "items": [{"tag": "AAAAA", "revision": 1}]}]), self.path).sync()
+        atlas.Mirror(StubSite([{"asOf": "t0", "items": [{"tag": "AAAAA", "revision": 1}]}]), self.path).sync()
         # A starts first, and its reply is slow; B starts while A waits for it.
         fetching, release = threading.Event(), threading.Event()
 
@@ -244,9 +250,9 @@ class MirrorTest(unittest.TestCase):
             fetching.set()
             release.wait(5)
 
-        a = cs.Mirror(StubSite([{"asOf": "t1", "items": [{"tag": "AAAAA", "revision": 2}]}], before=slow), self.path)
+        a = atlas.Mirror(StubSite([{"asOf": "t1", "items": [{"tag": "AAAAA", "revision": 2}]}], before=slow), self.path)
         b_site = StubSite([{"asOf": "t2", "items": [{"tag": "AAAAA", "revision": 3}], "retired": []}])
-        b = cs.Mirror(b_site, self.path)
+        b = atlas.Mirror(b_site, self.path)
         first = threading.Thread(target=a.sync)
         first.start()
         self.assertTrue(fetching.wait(5))
@@ -268,30 +274,30 @@ class MirrorTest(unittest.TestCase):
 
 class ChangesTest(unittest.TestCase):
     def test_changes_are_built_as_the_guide_describes_them(self):
-        self.assertEqual(cs.new_item("T", "B", ["x"], label="t"), {"title": "T", "labels": ["x"], "body": "B", "label": "t"})
+        self.assertEqual(atlas.new_item("T", "B", ["x"], label="t"), {"title": "T", "labels": ["x"], "body": "B", "label": "t"})
         self.assertEqual(
-            cs.change_item("2M7QD", 3, "T", "B", keep_links_checked=True),
+            atlas.change_item("2M7QD", 3, "T", "B", keep_links_checked=True),
             {"tag": "2M7QD", "baseRevision": 3, "title": "T", "labels": [], "body": "B", "keepLinksChecked": True},
         )
         self.assertEqual(
-            cs.edit("2M7QD", [("old", "new"), {"old": "a", "new": ""}]),
+            atlas.edit("2M7QD", [("old", "new"), {"old": "a", "new": ""}]),
             {"type": "edit", "tag": "2M7QD", "edits": [{"old": "old", "new": "new"}, {"old": "a", "new": ""}]},
         )
-        self.assertEqual(cs.retire("8HT4K", "A duplicate.", replaced_by="2M7QD"), {"type": "retire", "tag": "8HT4K", "reason": "A duplicate.", "replacedBy": "2M7QD"})
+        self.assertEqual(atlas.retire("8HT4K", "A duplicate.", replaced_by="2M7QD"), {"type": "retire", "tag": "8HT4K", "reason": "A duplicate.", "replacedBy": "2M7QD"})
         self.assertEqual(
-            cs.new_artifact("https://example.org/A.lean", title="A", labels=["Lean 4"], label="a"),
+            atlas.new_artifact("https://example.org/A.lean", title="A", labels=["Lean 4"], label="a"),
             {"type": "artifact", "url": "https://example.org/A.lean", "labels": ["Lean 4"], "title": "A", "label": "a"},
         )
-        self.assertEqual(cs.change_artifact(4, title=None, base_revision=2), {"type": "artifact", "artifact": 4, "title": None, "baseRevision": 2})
+        self.assertEqual(atlas.change_artifact(4, title=None, base_revision=2), {"type": "artifact", "artifact": 4, "title": None, "baseRevision": 2})
         self.assertEqual(
-            cs.link("2M7QD", "new:a", url="https://example.org/A.lean#L1-L9", labels=["proof"], note="`x`"),
+            atlas.link("2M7QD", "new:a", url="https://example.org/A.lean#L1-L9", labels=["proof"], note="`x`"),
             {"type": "link", "tag": "2M7QD", "artifact": "new:a", "labels": ["proof"], "url": "https://example.org/A.lean#L1-L9", "note": "`x`"},
         )
-        self.assertEqual(cs.replace_link(5, labels=["proof"], checked_revision=2), {"type": "link", "link": 5, "labels": ["proof"], "checkedRevision": 2})
-        self.assertEqual(cs.unlink(5), {"type": "unlink", "link": 5})
-        self.assertEqual(cs.recheck(tag="2M7QD"), {"type": "recheck", "tag": "2M7QD"})
+        self.assertEqual(atlas.replace_link(5, labels=["proof"], checked_revision=2), {"type": "link", "link": 5, "labels": ["proof"], "checkedRevision": 2})
+        self.assertEqual(atlas.unlink(5), {"type": "unlink", "link": 5})
+        self.assertEqual(atlas.recheck(tag="2M7QD"), {"type": "recheck", "tag": "2M7QD"})
         with self.assertRaises(ValueError):
-            cs.recheck()
+            atlas.recheck()
 
 
 if __name__ == "__main__":

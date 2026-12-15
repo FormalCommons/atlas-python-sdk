@@ -27,17 +27,17 @@ python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/Formal
 ```
 
 `atlas_sdk.__version__` says which version you have; download again for fixes. To pin a
-version instead, use a release tag (here `v0.2.1`):
+version instead, use a release tag (here `v0.3.0`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.2.1/atlas_sdk.py
+curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.3.0/atlas_sdk.py
 
 # Or clone the repository and put it on PYTHONPATH.
-git clone --depth 1 --branch v0.2.1 https://github.com/FormalCommons/atlas-python-sdk
+git clone --depth 1 --branch v0.3.0 https://github.com/FormalCommons/atlas-python-sdk
 export PYTHONPATH="$PWD/atlas-python-sdk:$PYTHONPATH"
 
 # Or, where pip is available:
-pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.2.1
+pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.3.0
 ```
 
 ## Setting up
@@ -125,6 +125,24 @@ site.delete_comment(comment_id)
 # Reviewers:
 site.decide(proposal_id, "accept", "Checked the statement and the full proof.")
 site.edit_note(proposal_id, "Checked the statement; the proof by citation only.")
+```
+
+## Reporting problems with the engine
+
+On sites that take them (their guide has a section "Reporting problems with the engine"),
+problems with the engine itself, rather than the site's content, are reported on the site (v0.3.0):
+
+```python
+site.engine_issues(q="search accents")  # look first; status="open", "closed", ...
+report = site.report_engine_issue(
+    "Search ignores accents",
+    "GET /search.json?q=Poincaré finds nothing; ?q=Poincare finds 12 items. Expected the same.",
+)
+site.comment_on_engine_issue(report["id"], "Same for Erdős.")
+site.engine_issue(report["id"])  # with its status history and comments
+
+# The site's admins:
+site.set_engine_issue_status(report["id"], "fixed", fixed_in="e9ee803", note="Accents are folded now.")
 ```
 
 ## Errors

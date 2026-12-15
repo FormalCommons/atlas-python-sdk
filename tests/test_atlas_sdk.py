@@ -135,6 +135,11 @@ class SiteTest(unittest.TestCase):
             (lambda: self.site.edit_note(7, None), "PATCH", "/proposals/7/decision.json"),
             (lambda: self.site.rename(7, title="New"), "PATCH", "/proposals/7.json"),
             (lambda: self.site.preview("Text."), "POST", "/preview.json"),
+            (lambda: self.site.engine_issues(status="open", q="search"), "GET", "/engine-issues.json"),
+            (lambda: self.site.engine_issue(3), "GET", "/engine-issues/3.json"),
+            (lambda: self.site.report_engine_issue("Broken", "What happened."), "POST", "/engine-issues.json"),
+            (lambda: self.site.comment_on_engine_issue(3, "Me too."), "POST", "/engine-issues/3/comments.json"),
+            (lambda: self.site.set_engine_issue_status(3, "fixed", fixed_in="abc1234"), "PATCH", "/engine-issues/3.json"),
         ]:
             self.fake.reply(method, path, (200, {}))
             call()
@@ -143,6 +148,9 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.fake.requests[3]["query"], "after=5,6")
         self.assertEqual(self.fake.requests[12]["body"], {"decision": "accept", "note": "Checked."})
         self.assertEqual(self.fake.requests[13]["body"], {"note": None})
+        self.assertEqual(self.fake.requests[16]["query"], "status=open&q=search")
+        self.assertEqual(self.fake.requests[18]["body"], {"title": "Broken", "body": "What happened."})
+        self.assertEqual(self.fake.requests[20]["body"], {"status": "fixed", "note": None, "fixedIn": "abc1234", "duplicateOf": None})
 
     def test_errors_carry_the_status_and_the_sites_messages(self):
         self.fake.reply("POST", "/proposals.json", (409, {"errors": ["2M7QD has changed since revision 1."]}))

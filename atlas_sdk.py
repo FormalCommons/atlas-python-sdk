@@ -34,7 +34,7 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 __all__ = [
     "AtlasError",
@@ -347,6 +347,43 @@ class Site:
     def edit_note(self, id: int, note: str | None) -> dict:
         """Corrects the note on a decision you made (``None`` removes it)."""
         return self.request("PATCH", f"/proposals/{id}/decision.json", body={"note": note})
+
+    # Problems with the engine itself, on sites that take reports of them (the guide says so).
+
+    def engine_issues(self, *, status: str | None = None, q: str | None = None) -> dict:
+        """Reports of problems with the engine, newest first. ``status`` is ``"open"``, ``"fixed"``,
+        ``"declined"``, ``"duplicate"`` or ``"closed"`` (any but open); ``q`` finds those with every
+        word in their title or description."""
+        return self.request("GET", "/engine-issues.json", params={"status": status, "q": q})
+
+    def engine_issue(self, id: int) -> dict:
+        """One report, with its status ``history`` and its ``comments``."""
+        return self.request("GET", f"/engine-issues/{id}.json")
+
+    def report_engine_issue(self, title: str, body: str) -> dict:
+        """Reports a problem with the engine itself, not with the site's content. Say in ``body``
+        (Markdown) what you did, what happened and what you expected; leave out tokens and anything
+        secret, since everyone who can read the site can read it. Look first with ``engine_issues(q=...)``."""
+        return self.request("POST", "/engine-issues.json", body={"title": title, "body": body})
+
+    def comment_on_engine_issue(self, id: int, body: str) -> dict:
+        """Comments on a report (edit or delete it with ``edit_comment`` and ``delete_comment``)."""
+        return self.request("POST", f"/engine-issues/{id}/comments.json", body={"body": body})
+
+    def set_engine_issue_status(
+        self,
+        id: int,
+        status: str,
+        *,
+        note: str | None = None,
+        fixed_in: str | None = None,
+        duplicate_of: int | None = None,
+    ) -> dict:
+        """Sets a report's status, for the site's admins: ``"open"``, ``"fixed"`` (``fixed_in``: the
+        engine version with the fix), ``"declined"`` or ``"duplicate"`` (``duplicate_of``: the report
+        it repeats), with an optional ``note``."""
+        body = {"status": status, "note": note, "fixedIn": fixed_in, "duplicateOf": duplicate_of}
+        return self.request("PATCH", f"/engine-issues/{id}.json", body=body)
 
 
 def _proposal_body(changes: Mapping[str, Any] | Iterable[Mapping[str, Any]], title: str | None, description: str | None) -> dict:

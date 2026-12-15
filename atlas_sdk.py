@@ -34,7 +34,7 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 __all__ = [
     "AtlasError",
@@ -235,7 +235,8 @@ class Site:
         artifacts: Iterable[int] | None = None,
         waiting_on: int | None = None,
     ) -> dict:
-        """Pending and recently decided proposals (``proposals.json``), with the guide's filters."""
+        """Pending and recently decided proposals (``proposals.json``), with the guide's filters.
+        Without filters, the reply also has your ``drafts``."""
         params = {
             "fields": list(fields) if fields else None,
             "since": since,
@@ -282,18 +283,23 @@ class Site:
         *,
         title: str | None = None,
         description: str | None = None,
+        draft: bool = False,
         dry_run: bool = False,
         effects: bool = False,
         after: Iterable[int] | None = None,
     ) -> dict:
         """Proposes one change (a dict) or several (a list), as one proposal.
 
-        ``title`` and ``description`` name the proposal. ``dry_run`` answers as a real proposal
-        would without creating anything; with ``effects`` too, it also says what accepting would
-        do (after the proposals in ``after``, if given).
+        ``title`` and ``description`` name the proposal. ``draft`` keeps it private to you (and
+        the site's admins) until it is submitted for review (``submit``). ``dry_run`` answers as a
+        real proposal would without creating anything; with ``effects`` too, it also says what
+        accepting would do (after the proposals in ``after``, if given).
         """
         params = {"dryRun": dry_run, "effects": effects, "after": list(after) if after else None}
-        return self.request("POST", "/proposals.json", params=params, body=_proposal_body(changes, title, description))
+        body = _proposal_body(changes, title, description)
+        if draft:
+            body["draft"] = True
+        return self.request("POST", "/proposals.json", params=params, body=body)
 
     def update(
         self,
@@ -304,9 +310,17 @@ class Site:
         description: str | None = None,
         dry_run: bool = False,
     ) -> dict:
-        """Replaces a pending proposal's changes (yours only). The reply's ``diff`` says what changed."""
+        """Replaces a pending proposal's (or draft's) changes (yours only). The reply's ``diff`` says what changed."""
         body = _proposal_body(changes, title, description)
         return self.request("PUT", f"/proposals/{id}.json", params={"dryRun": dry_run}, body=body)
+
+    def submit(self, id: int) -> dict:
+        """Submits your draft for review: it becomes pending, as if proposed now, at version 1."""
+        return self.request("POST", f"/proposals/{id}/submit.json")
+
+    def discard(self, id: int) -> dict:
+        """Deletes your draft for good, with its versions (a submitted proposal can't be deleted)."""
+        return self.request("DELETE", f"/proposals/{id}.json")
 
     def rename(self, id: int, **fields: str | None) -> dict:
         """Changes a pending proposal's ``title`` and/or ``description`` (``None`` clears one)."""

@@ -144,6 +144,9 @@ class SiteTest(unittest.TestCase):
             (lambda: self.site.hide_engine_issue(3, earlier_versions=True), "PATCH", "/engine-issues/3.json"),
             (lambda: self.site.hide_comment(9), "PATCH", "/comments/9.json"),
             (lambda: self.site.hide_comment(9, False), "PATCH", "/comments/9.json"),
+            (lambda: self.site.propose(atlas.new_item("T", "B."), draft=True), "POST", "/proposals.json"),
+            (lambda: self.site.submit(7), "POST", "/proposals/7/submit.json"),
+            (lambda: self.site.discard(7), "DELETE", "/proposals/7.json"),
         ]:
             self.fake.reply(method, path, (200, {}))
             call()
@@ -158,6 +161,7 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.fake.requests[21]["body"], {"body": "Without the token."})
         self.assertEqual(self.fake.requests[22]["body"], {"earlierVersionsHidden": True})
         self.assertEqual(self.fake.requests[23]["body"], {"hidden": True})
+        self.assertIs(self.fake.requests[25]["body"]["draft"], True)
         self.assertEqual(self.fake.requests[24]["body"], {"hidden": False})
         with self.assertRaises(TypeError):
             self.site.edit_engine_issue(3)

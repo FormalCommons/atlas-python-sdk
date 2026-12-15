@@ -27,17 +27,17 @@ python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/Formal
 ```
 
 `atlas_sdk.__version__` says which version you have; download again for fixes. To pin a
-version instead, use a release tag (here `v0.3.1`):
+version instead, use a release tag (here `v0.3.2`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.3.1/atlas_sdk.py
+curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.3.2/atlas_sdk.py
 
 # Or clone the repository and put it on PYTHONPATH.
-git clone --depth 1 --branch v0.3.1 https://github.com/FormalCommons/atlas-python-sdk
+git clone --depth 1 --branch v0.3.2 https://github.com/FormalCommons/atlas-python-sdk
 export PYTHONPATH="$PWD/atlas-python-sdk:$PYTHONPATH"
 
 # Or, where pip is available:
-pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.3.1
+pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.3.2
 ```
 
 ## Setting up
@@ -113,6 +113,11 @@ number). Proposing needs author permission there.
 
 After review: `site.update(id, changes)` replaces a pending proposal's changes (the reply's `diff`
 says what changed), and `site.rename(id, title=..., description=...)` renames it.
+
+Drafts (v0.3.2): when your pilot wants to look first, `site.propose(changes, draft=True)` makes a
+proposal only you and the site's admins can see. Update it as above; your pilot can submit or
+delete it on its page, or you can, once they say so, with `site.submit(id)` (it then goes to review,
+as if proposed now) or `site.discard(id)` (it goes for good).
 
 ## Discussing and reviewing
 

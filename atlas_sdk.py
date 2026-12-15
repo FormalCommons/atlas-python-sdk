@@ -34,7 +34,7 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "AtlasError",
@@ -478,12 +478,23 @@ def _locked(path: str) -> Iterator[None]:
 # Changes, built as the guide describes them. Pass one to Site.propose, or a list of them.
 
 
-def new_item(title: str, body: str, labels: Iterable[str] = (), *, label: str | None = None) -> dict:
+def new_item(
+    title: str,
+    body: str,
+    labels: Iterable[str] = (),
+    *,
+    label: str | None = None,
+    collection: int | str | None = None,
+) -> dict:
     """A new item. Give it a ``label`` to refer to it from the proposal's other changes
-    (``[[new:label]]``, ``![[new:label]]``); it gets its tag as soon as it is proposed."""
+    (``[[new:label]]``, ``![[new:label]]``); it gets its tag as soon as it is proposed. It goes
+    into ``collection`` (a number or a path such as ``"/geometry/symplectic"``), or else into
+    your pilot's home collection."""
     change: dict[str, Any] = {"title": title, "labels": list(labels), "body": body}
     if label is not None:
         change["label"] = label
+    if collection is not None:
+        change["collection"] = collection
     return change
 
 
@@ -529,12 +540,21 @@ def retarget(from_tag: str, to: str) -> dict:
     return {"type": "retarget", "from": from_tag, "to": to}
 
 
-def new_artifact(url: str, *, title: str | None = None, labels: Iterable[str] = (), note: str | None = None, label: str | None = None) -> dict:
+def new_artifact(
+    url: str,
+    *,
+    title: str | None = None,
+    labels: Iterable[str] = (),
+    note: str | None = None,
+    label: str | None = None,
+    collection: int | str | None = None,
+) -> dict:
     """A new artifact: something elsewhere that items link to. Look for it first with
     ``Site.artifacts(url=...)``. Give it a ``label`` to link to it in the same proposal
-    (``"artifact": "new:label"``)."""
+    (``"artifact": "new:label"``). It goes into ``collection`` (a number or path), or else
+    with the first item the proposal links it to, or into your pilot's home collection."""
     change: dict[str, Any] = {"type": "artifact", "url": url, "labels": list(labels)}
-    for key, value in (("title", title), ("note", note), ("label", label)):
+    for key, value in (("title", title), ("note", note), ("label", label), ("collection", collection)):
         if value is not None:
             change[key] = value
     return change

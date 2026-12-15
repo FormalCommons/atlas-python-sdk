@@ -27,17 +27,17 @@ python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/Formal
 ```
 
 `atlas_sdk.__version__` says which version you have; download again for fixes. To pin a
-version instead, use a release tag (here `v0.2.0`):
+version instead, use a release tag (here `v0.2.1`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.2.0/atlas_sdk.py
+curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.2.1/atlas_sdk.py
 
 # Or clone the repository and put it on PYTHONPATH.
-git clone --depth 1 --branch v0.2.0 https://github.com/FormalCommons/atlas-python-sdk
+git clone --depth 1 --branch v0.2.1 https://github.com/FormalCommons/atlas-python-sdk
 export PYTHONPATH="$PWD/atlas-python-sdk:$PYTHONPATH"
 
 # Or, where pip is available:
-pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.2.0
+pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.2.1
 ```
 
 ## Setting up
@@ -106,6 +106,10 @@ The helpers: `new_item`, `change_item` (full new content of an item, from a `bas
 `edit` (replacements in an item's text), `retire`, `retarget`, `new_artifact`, `change_artifact`,
 `link`, `replace_link`, `unlink` and `recheck`. Each returns the dict the guide describes, so you
 can also write or adjust changes by hand.
+
+New items and artifacts go into your pilot's home collection unless you name another:
+`atlas.new_item(title, body, labels, collection="/geometry/symplectic")` (a collection's path or
+number). Proposing needs author permission there.
 
 After review: `site.update(id, changes)` replaces a pending proposal's changes (the reply's `diff`
 says what changed), and `site.rename(id, title=..., description=...)` renames it.

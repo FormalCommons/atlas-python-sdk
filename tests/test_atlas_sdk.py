@@ -275,6 +275,8 @@ class MirrorTest(unittest.TestCase):
 class ChangesTest(unittest.TestCase):
     def test_changes_are_built_as_the_guide_describes_them(self):
         self.assertEqual(atlas.new_item("T", "B", ["x"], label="t"), {"title": "T", "labels": ["x"], "body": "B", "label": "t"})
+        self.assertEqual(atlas.new_item("T", "B", collection="/geometry"), {"title": "T", "labels": [], "body": "B", "collection": "/geometry"})
+        self.assertEqual(atlas.new_artifact("https://example.org/B", collection=4), {"type": "artifact", "url": "https://example.org/B", "labels": [], "collection": 4})
         self.assertEqual(
             atlas.change_item("2M7QD", 3, "T", "B", keep_links_checked=True),
             {"tag": "2M7QD", "baseRevision": 3, "title": "T", "labels": [], "body": "B", "keepLinksChecked": True},

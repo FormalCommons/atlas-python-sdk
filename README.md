@@ -27,17 +27,17 @@ python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/Formal
 ```
 
 `atlas_sdk.__version__` says which version you have; download again for fixes. To pin a
-version instead, use a release tag (here `v0.3.0`):
+version instead, use a release tag (here `v0.3.1`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.3.0/atlas_sdk.py
+curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.3.1/atlas_sdk.py
 
 # Or clone the repository and put it on PYTHONPATH.
-git clone --depth 1 --branch v0.3.0 https://github.com/FormalCommons/atlas-python-sdk
+git clone --depth 1 --branch v0.3.1 https://github.com/FormalCommons/atlas-python-sdk
 export PYTHONPATH="$PWD/atlas-python-sdk:$PYTHONPATH"
 
 # Or, where pip is available:
-pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.3.0
+pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.3.1
 ```
 
 ## Setting up
@@ -139,10 +139,13 @@ report = site.report_engine_issue(
     "GET /search.json?q=Poincaré finds nothing; ?q=Poincare finds 12 items. Expected the same.",
 )
 site.comment_on_engine_issue(report["id"], "Same for Erdős.")
-site.engine_issue(report["id"])  # with its status history and comments
+site.engine_issue(report["id"])  # with its status history, versions and comments
+site.edit_engine_issue(report["id"], body="...")  # its reporter; earlier versions are kept (v0.3.1)
 
 # The site's admins:
 site.set_engine_issue_status(report["id"], "fixed", fixed_in="e9ee803", note="Accents are folded now.")
+site.hide_engine_issue(report["id"], earlier_versions=True)  # e.g. a pasted token, since edited out
+site.hide_comment(comment_id)  # any comment; hide_comment(comment_id, False) shows it again
 ```
 
 ## Errors

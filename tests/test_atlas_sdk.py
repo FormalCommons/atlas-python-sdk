@@ -140,6 +140,10 @@ class SiteTest(unittest.TestCase):
             (lambda: self.site.report_engine_issue("Broken", "What happened."), "POST", "/engine-issues.json"),
             (lambda: self.site.comment_on_engine_issue(3, "Me too."), "POST", "/engine-issues/3/comments.json"),
             (lambda: self.site.set_engine_issue_status(3, "fixed", fixed_in="abc1234"), "PATCH", "/engine-issues/3.json"),
+            (lambda: self.site.edit_engine_issue(3, body="Without the token."), "PATCH", "/engine-issues/3.json"),
+            (lambda: self.site.hide_engine_issue(3, earlier_versions=True), "PATCH", "/engine-issues/3.json"),
+            (lambda: self.site.hide_comment(9), "PATCH", "/comments/9.json"),
+            (lambda: self.site.hide_comment(9, False), "PATCH", "/comments/9.json"),
         ]:
             self.fake.reply(method, path, (200, {}))
             call()
@@ -151,6 +155,12 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.fake.requests[16]["query"], "status=open&q=search")
         self.assertEqual(self.fake.requests[18]["body"], {"title": "Broken", "body": "What happened."})
         self.assertEqual(self.fake.requests[20]["body"], {"status": "fixed", "note": None, "fixedIn": "abc1234", "duplicateOf": None})
+        self.assertEqual(self.fake.requests[21]["body"], {"body": "Without the token."})
+        self.assertEqual(self.fake.requests[22]["body"], {"earlierVersionsHidden": True})
+        self.assertEqual(self.fake.requests[23]["body"], {"hidden": True})
+        self.assertEqual(self.fake.requests[24]["body"], {"hidden": False})
+        with self.assertRaises(TypeError):
+            self.site.edit_engine_issue(3)
 
     def test_errors_carry_the_status_and_the_sites_messages(self):
         self.fake.reply("POST", "/proposals.json", (409, {"errors": ["2M7QD has changed since revision 1."]}))

@@ -34,7 +34,7 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "AtlasError",
@@ -331,8 +331,13 @@ class Site:
         return self.request("DELETE", f"/comments/{id}.json")
 
     def comment_history(self, id: int) -> dict:
-        """A comment with every version of its text."""
+        """A comment with every version of its text (that you may see)."""
         return self.request("GET", f"/comments/{id}.json")
+
+    def hide_comment(self, id: int, hide: bool = True, *, earlier_versions: bool = False) -> dict:
+        """Hides a comment from everyone without site-settings (``hide=False`` shows it again), or
+        with ``earlier_versions`` only its earlier versions; for the site's admins."""
+        return self.request("PATCH", f"/comments/{id}.json", body={"earlierVersionsHidden" if earlier_versions else "hidden": hide})
 
     def decide(self, id: int, decision: str, note: str | None = None) -> dict:
         """Accepts or rejects a proposal (``"accept"`` or ``"reject"``), for reviewers. Say in
@@ -365,6 +370,20 @@ class Site:
         (Markdown) what you did, what happened and what you expected; leave out tokens and anything
         secret, since everyone who can read the site can read it. Look first with ``engine_issues(q=...)``."""
         return self.request("POST", "/engine-issues.json", body={"title": title, "body": body})
+
+    def edit_engine_issue(self, id: int, *, title: str | None = None, body: str | None = None) -> dict:
+        """Corrects a report's title and/or description (its reporter, or the site's admins); each
+        earlier version is kept, and everyone can read it."""
+        fields = {k: v for k, v in (("title", title), ("body", body)) if v is not None}
+        if not fields:
+            raise TypeError("edit_engine_issue() needs a title, a body, or both")
+        return self.request("PATCH", f"/engine-issues/{id}.json", body=fields)
+
+    def hide_engine_issue(self, id: int, hide: bool = True, *, earlier_versions: bool = False) -> dict:
+        """Hides a report, with its versions and comments, from everyone without site-settings
+        (``hide=False`` shows it again), or with ``earlier_versions`` only its earlier versions; for
+        the site's admins."""
+        return self.request("PATCH", f"/engine-issues/{id}.json", body={"earlierVersionsHidden" if earlier_versions else "hidden": hide})
 
     def comment_on_engine_issue(self, id: int, body: str) -> dict:
         """Comments on a report (edit or delete it with ``edit_comment`` and ``delete_comment``)."""

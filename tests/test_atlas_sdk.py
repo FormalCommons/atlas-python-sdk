@@ -147,6 +147,9 @@ class SiteTest(unittest.TestCase):
             (lambda: self.site.propose(atlas.new_item("T", "B."), draft=True), "POST", "/proposals.json"),
             (lambda: self.site.submit(7), "POST", "/proposals/7/submit.json"),
             (lambda: self.site.discard(7), "DELETE", "/proposals/7.json"),
+            (lambda: self.site.remove(["7DPQ2"], [4], reason="A duplicate."), "POST", "/removals.json"),
+            (lambda: self.site.restore(items=["7DPQ2"]), "POST", "/restorations.json"),
+            (lambda: self.site.removed("/geometry"), "GET", "/removed.json"),
         ]:
             self.fake.reply(method, path, (200, {}))
             call()
@@ -163,6 +166,11 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.fake.requests[23]["body"], {"hidden": True})
         self.assertIs(self.fake.requests[25]["body"]["draft"], True)
         self.assertEqual(self.fake.requests[24]["body"], {"hidden": False})
+        self.assertEqual(self.fake.requests[28]["body"], {"items": ["7DPQ2"], "artifacts": [4], "reason": "A duplicate."})
+        self.assertEqual(self.fake.requests[29]["body"], {"items": ["7DPQ2"], "artifacts": []})
+        self.assertEqual(self.fake.requests[30]["query"], "collection=/geometry")
+        with self.assertRaises(TypeError):
+            self.site.remove(["7DPQ2"])  # always with a reason
         with self.assertRaises(TypeError):
             self.site.edit_engine_issue(3)
 
@@ -233,14 +241,22 @@ class MirrorTest(unittest.TestCase):
         b1_linked = {**b1, "links": [{"id": 1}]}
         c1 = {"tag": "CCCCC", "revision": 1, "body": "C", "links": []}
         self.fake.reply("GET", "/items.json", (200, {"asOf": "t2", "items": [a2, b1_linked, c1, a1], "retired": []}))
-        self.assertEqual(mirror.sync(), {"changed": ["AAAAA", "BBBBB", "CCCCC"], "retired": []})
+        self.assertEqual(mirror.sync(), {"changed": ["AAAAA", "BBBBB", "CCCCC"], "retired": [], "removed": []})
         self.assertEqual(self.last_query(), "fields=body,links&since=t1")
         self.assertEqual(mirror["AAAAA"]["body"], "A2", "an older revision coming back doesn't replace a newer one")
         self.assertEqual(mirror["BBBBB"]["links"], [{"id": 1}])
 
         self.fake.reply("GET", "/items.json", (200, {"asOf": "t3", "items": [], "retired": [{"tag": "BBBBB"}, {"tag": "ZZZZZ"}]}))
-        self.assertEqual(mirror.sync(), {"changed": [], "retired": ["BBBBB"]})
+        self.assertEqual(mirror.sync(), {"changed": [], "retired": ["BBBBB"], "removed": []})
         self.assertNotIn("BBBBB", mirror)
+
+        # C removed (gone as if it never were), and a removal of something never copied.
+        self.fake.reply("GET", "/items.json", (200, {"asOf": "t3", "items": [], "retired": [], "removed": [{"tag": "CCCCC"}, {"tag": "ZZZZZ"}]}))
+        self.assertEqual(mirror.sync(), {"changed": [], "retired": [], "removed": ["CCCCC"]})
+        self.assertNotIn("CCCCC", mirror)
+        # Restored: it comes back among the changed.
+        self.fake.reply("GET", "/items.json", (200, {"asOf": "t3", "items": [c1], "retired": [], "removed": []}))
+        self.assertEqual(mirror.sync(), {"changed": ["CCCCC"], "retired": [], "removed": []})
 
         # Saved: another copy picks up where this one left off.
         again = atlas.Mirror(self.site, self.path)
@@ -308,6 +324,11 @@ class ChangesTest(unittest.TestCase):
             {"type": "edit", "tag": "2M7QD", "edits": [{"old": "old", "new": "new"}, {"old": "a", "new": ""}]},
         )
         self.assertEqual(atlas.retire("8HT4K", "A duplicate.", replaced_by="2M7QD"), {"type": "retire", "tag": "8HT4K", "reason": "A duplicate.", "replacedBy": "2M7QD"})
+        self.assertEqual(atlas.remove("7DPQ2", "A duplicate."), {"type": "remove", "tag": "7DPQ2", "reason": "A duplicate."})
+        self.assertEqual(atlas.remove(artifact=4, reason="Spam."), {"type": "remove", "artifact": 4, "reason": "Spam."})
+        for bad in [lambda: atlas.remove("7DPQ2", artifact=4, reason="x"), lambda: atlas.remove(reason="x"), lambda: atlas.remove("7DPQ2", "")]:
+            with self.assertRaises(ValueError):
+                bad()
         self.assertEqual(
             atlas.new_artifact("https://example.org/A.lean", title="A", labels=["Lean 4"], label="a"),
             {"type": "artifact", "url": "https://example.org/A.lean", "labels": ["Lean 4"], "title": "A", "label": "a"},

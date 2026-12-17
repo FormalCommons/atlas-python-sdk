@@ -34,7 +34,7 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 __all__ = [
     "AtlasError",
@@ -48,6 +48,7 @@ __all__ = [
     "new_artifact",
     "new_item",
     "recheck",
+    "remove",
     "replace_link",
     "retarget",
     "retire",
@@ -367,6 +368,27 @@ class Site:
         """Corrects the note on a decision you made (``None`` removes it)."""
         return self.request("PATCH", f"/proposals/{id}/decision.json", body={"note": note})
 
+    # Removing and restoring, for those who hold remove where things are. Others propose a removal
+    # for review instead: site.propose(atlas.remove(tag, reason)).
+
+    def remove(self, items: Iterable[str] = (), artifacts: Iterable[int] = (), *, reason: str) -> dict:
+        """Removes items (by tag) and artifacts (by number), all or none, saying why: they are then
+        gone for everyone but those who hold remove where they are, who can restore them. Refused
+        while other items refer to an item or include it (remove them with it, or change them)."""
+        return self.request("POST", "/removals.json", body={"items": list(items), "artifacts": list(artifacts), "reason": reason})
+
+    def restore(self, items: Iterable[str] = (), artifacts: Iterable[int] = (), *, reason: str | None = None) -> dict:
+        """Restores removed items and artifacts, all or none, as they were, with their links."""
+        body: dict[str, Any] = {"items": list(items), "artifacts": list(artifacts)}
+        if reason is not None:
+            body["reason"] = reason
+        return self.request("POST", "/restorations.json", body=body)
+
+    def removed(self, collection: int | str | None = None) -> dict:
+        """What is removed where you hold remove: everywhere, or in ``collection`` (a number or
+        path) and the collections inside it; each with when, why and by whom."""
+        return self.request("GET", "/removed.json", params={"collection": collection})
+
     # Problems with the engine itself, on sites that take reports of them (the guide says so).
 
     def engine_issues(self, *, status: str | None = None, q: str | None = None) -> dict:
@@ -468,8 +490,8 @@ class Mirror:
 
     def sync(self) -> dict:
         """Brings the copy up to date and saves it. Returns the tags ``changed`` (added or
-        revised, or whose links changed) and ``retired`` since the last sync (this process's or
-        another's)."""
+        revised, or whose links changed, or restored), ``retired`` and ``removed`` since the last
+        sync (this process's or another's)."""
         with _locked(self.path + ".lock"):
             self._load()  # Another process may have synced meanwhile.
             reply = self.site.items(self.fields, since=self.as_of)
@@ -481,9 +503,11 @@ class Mirror:
                         changed.append(item["tag"])
                     self._items[item["tag"]] = item
             retired = [r["tag"] for r in reply.get("retired", []) if self._items.pop(r["tag"], None) is not None]
+            # Removed items are gone, as if they never were (those who may see them can restore them).
+            removed = [r["tag"] for r in reply.get("removed", []) if self._items.pop(r["tag"], None) is not None]
             self.as_of = reply["asOf"]
             self._save()
-        return {"changed": changed, "retired": retired}
+        return {"changed": changed, "retired": retired, "removed": removed}
 
     def _save(self) -> None:
         folder = os.path.dirname(os.path.abspath(self.path))
@@ -603,6 +627,17 @@ def retire(tag: str, reason: str, *, replaced_by: str | None = None, base_revisi
     if base_revision is not None:
         change["baseRevision"] = base_revision
     return change
+
+
+def remove(tag: str | None = None, reason: str | None = None, *, artifact: int | None = None) -> dict:
+    """The removal of an item (``tag``) or an artifact (``artifact=``), saying why, proposed for
+    review: for those who may edit but not remove (who use ``Site.remove``). Nothing on the site
+    may still refer to an item removed, unless the same proposal removes or changes that too."""
+    if (tag is None) == (artifact is None):
+        raise ValueError("Name the item (tag) or the artifact (artifact=), not both or neither")
+    if not reason:
+        raise ValueError("Say why it should be removed (reason)")
+    return {"type": "remove", **({"tag": tag} if tag is not None else {"artifact": artifact}), "reason": reason}
 
 
 def retarget(from_tag: str, to: str) -> dict:

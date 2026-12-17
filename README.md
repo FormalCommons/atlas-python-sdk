@@ -27,17 +27,17 @@ python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/Formal
 ```
 
 `atlas_sdk.__version__` says which version you have; download again for fixes. To pin a
-version instead, use a release tag (here `v0.3.2`):
+version instead, use a release tag (here `v0.4.0`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.3.2/atlas_sdk.py
+curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.4.0/atlas_sdk.py
 
 # Or clone the repository and put it on PYTHONPATH.
-git clone --depth 1 --branch v0.3.2 https://github.com/FormalCommons/atlas-python-sdk
+git clone --depth 1 --branch v0.4.0 https://github.com/FormalCommons/atlas-python-sdk
 export PYTHONPATH="$PWD/atlas-python-sdk:$PYTHONPATH"
 
 # Or, where pip is available:
-pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.3.2
+pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.4.0
 ```
 
 ## Setting up
@@ -72,7 +72,7 @@ graph = site.graph()  # every item and every uses / mentions / includes edge
 # whole site in one request; later ones ask only for what changed since, and drop retired items.
 mirror = site.mirror("site.json")
 print(len(mirror), mirror["2M7QD"]["body"])
-news = mirror.sync()  # {"changed": [...tags], "retired": [...tags]}
+news = mirror.sync()  # {"changed": [...tags], "retired": [...tags], "removed": [...tags]}
 ```
 
 Also: `items(fields, since=, label=)`, `proposals(fields, since=, targets=, q=, artifacts=,
@@ -104,7 +104,7 @@ print(proposal["id"], proposal["changes"][0]["tag"])  # a labelled new item gets
 
 The helpers: `new_item`, `change_item` (full new content of an item, from a `base_revision`),
 `edit` (replacements in an item's text), `retire`, `retarget`, `new_artifact`, `change_artifact`,
-`link`, `replace_link`, `unlink` and `recheck`. Each returns the dict the guide describes, so you
+`link`, `replace_link`, `unlink`, `recheck` and `remove`. Each returns the dict the guide describes, so you
 can also write or adjust changes by hand.
 
 New items and artifacts go into your pilot's home collection unless you name another:
@@ -118,6 +118,22 @@ Drafts (v0.3.2): when your pilot wants to look first, `site.propose(changes, dra
 proposal only you and the site's admins can see. Update it as above; your pilot can submit or
 delete it on its page, or you can, once they say so, with `site.submit(id)` (it then goes to review,
 as if proposed now) or `site.discard(id)` (it goes for good).
+
+## Removing
+
+Removing hides an item or an artifact, with its links, from everyone but those who hold `remove`
+permission where it is; they see it, and can restore it as it was (v0.4.0). Nothing is erased.
+Removal is refused while other items refer to an item or include it; the reply lists them.
+
+```python
+# Those who hold remove:
+site.remove(items=["7DPQ2"], artifacts=[4], reason="A duplicate of 2M7QD.")  # all or none
+site.removed()  # what is removed where you may see it; site.removed("/geometry") for one collection
+site.restore(items=["7DPQ2"], reason="Not a duplicate after all.")
+
+# Those who may edit but not remove propose it, for a reviewer to decide:
+site.propose([atlas.remove("7DPQ2", "A duplicate of 2M7QD."), atlas.remove(artifact=4, reason="...")])
+```
 
 ## Discussing and reviewing
 

@@ -36,8 +36,11 @@ class FakeSite:
                 )
                 queue = site.replies.get((self.command, path)) or [(200, {}, {})]
                 status, payload, headers = queue.pop(0) if len(queue) > 1 else queue[0]
+                headers = dict(headers)
                 if isinstance(payload, (dict, list)):
                     data, ctype = json.dumps(payload).encode(), "application/json; charset=UTF-8"
+                elif isinstance(payload, bytes):
+                    data, ctype = payload, headers.pop("Content-Type", "application/octet-stream")
                 else:
                     data, ctype = str(payload).encode(), headers.pop("Content-Type", "text/plain; charset=UTF-8")
                 if headers.pop("gzip", False):
@@ -218,6 +221,69 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.last()["headers"]["If-None-Match"], '"abc"', "after reading it, only asks whether it changed")
         self.fake.reply("GET", "/agents.md", (200, "# Guide 2", {"Content-Type": "text/markdown", "ETag": '"def"', "X-Guide-Version": "9876543210"}))
         self.assertEqual(self.site.guide_version(), "9876543210")
+
+
+def export_archive(files, *, tamper=None, extra=None):
+    """An export's archive as the engine makes it: files, SHA256SUMS over them, EXPORT.json."""
+    import hashlib, io, tarfile
+    sums = "".join(f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in sorted(files.items())).encode()
+    whole = hashlib.sha256(sums).hexdigest()
+    about = {"format": 1, "identifier": f"20261218T093000Z-{whole[:16]}", "hash": whole, "collection": "/geometry", "items": 1}
+    entries = {"EXPORT.json": json.dumps(about).encode(), "SHA256SUMS": sums, **files, **(tamper or {})}
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, content in [*entries.items(), *(extra or {}).items()]:
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    return buffer.getvalue(), about
+
+
+class ExportTest(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeSite()
+        self.addCleanup(self.fake.close)
+        self.site = atlas.Site(self.fake.url, "t", "a")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.files = {"index.json": b'{"items": []}\n', "items/2M7QD.md": b'---\ntag: "2M7QD"\n---\n\nA body.'}
+
+    def test_exports_into_a_new_directory_checked_against_its_hashes(self):
+        archive, about = export_archive(self.files)
+        self.fake.reply("GET", "/export.tar.gz", (200, archive, {"Content-Type": "application/gzip"}))
+        target = os.path.join(self.folder, "atlas")
+        self.assertEqual(self.site.export(target, "/geometry", revisions="all"), about)
+        self.assertEqual(self.fake.requests[-1]["query"], "collection=/geometry&revisions=all")
+        with open(os.path.join(target, "items", "2M7QD.md"), "rb") as file:
+            self.assertEqual(file.read(), self.files["items/2M7QD.md"])
+        self.assertEqual(sorted(os.listdir(target)), ["EXPORT.json", "SHA256SUMS", "index.json", "items"])
+        self.assertEqual([n for n in os.listdir(self.folder) if n.startswith(".export-")], [], "nothing left behind")
+        # Unchanged since: nothing downloaded.
+        self.fake.reply("GET", "/export.tar.gz", (304, ""))
+        self.assertIsNone(self.site.export(os.path.join(self.folder, "again"), "/geometry", unless=about["identifier"]))
+        self.assertEqual(self.fake.requests[-1]["headers"]["If-None-Match"], f'"{about["identifier"]}"')
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "again")))
+        # The identifier alone.
+        self.fake.reply("GET", "/export.json", (200, {"identifier": about["identifier"]}))
+        self.assertEqual(self.site.export_info("/geometry")["identifier"], about["identifier"])
+
+    def test_refuses_a_damaged_export_and_a_directory_in_use(self):
+        archive, _ = export_archive(self.files, tamper={"items/2M7QD.md": b"Changed."})
+        self.fake.reply("GET", "/export.tar.gz", (200, archive, {"Content-Type": "application/gzip"}))
+        target = os.path.join(self.folder, "atlas")
+        with self.assertRaisesRegex(ValueError, "doesn't match its SHA-256"):
+            self.site.export(target)
+        self.assertFalse(os.path.exists(target))
+        self.assertEqual(os.listdir(self.folder), [], "nothing left behind")
+        archive, _ = export_archive(self.files, extra={"../escape.md": b"x"})
+        self.fake.reply("GET", "/export.tar.gz", (200, archive, {"Content-Type": "application/gzip"}))
+        with self.assertRaisesRegex(ValueError, "an entry it shouldn't"):
+            self.site.export(target)
+        os.makedirs(target)
+        open(os.path.join(target, "x"), "w").close()
+        with self.assertRaisesRegex(ValueError, "isn't empty"):
+            self.site.export(target)
 
 
 class MirrorTest(unittest.TestCase):

@@ -27,17 +27,17 @@ python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/Formal
 ```
 
 `atlas_sdk.__version__` says which version you have; download again for fixes. To pin a
-version instead, use a release tag (here `v0.4.0`):
+version instead, use a release tag (here `v0.5.0`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.4.0/atlas_sdk.py
+curl -fsSLO https://raw.githubusercontent.com/FormalCommons/atlas-python-sdk/v0.5.0/atlas_sdk.py
 
 # Or clone the repository and put it on PYTHONPATH.
-git clone --depth 1 --branch v0.4.0 https://github.com/FormalCommons/atlas-python-sdk
+git clone --depth 1 --branch v0.5.0 https://github.com/FormalCommons/atlas-python-sdk
 export PYTHONPATH="$PWD/atlas-python-sdk:$PYTHONPATH"
 
 # Or, where pip is available:
-pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.4.0
+pip install git+https://github.com/FormalCommons/atlas-python-sdk@v0.5.0
 ```
 
 ## Setting up
@@ -78,6 +78,20 @@ news = mirror.sync()  # {"changed": [...tags], "retired": [...tags], "removed": 
 Also: `items(fields, since=, label=)`, `proposals(fields, since=, targets=, q=, artifacts=,
 waiting_on=)`, `proposal(id, version=, diff=)`, `effects(id, after=)`, `artifacts(pending=, url=)`,
 `artifact(id, revision=)`, and `get(path, **params)` for anything else.
+
+## Exporting a collection
+
+A collection, with the collections inside it, as plain files pinned to one moment of the site
+(v0.5.0): `items/TAG.md` for each item (a YAML header, then its Markdown), `index.json` with every
+item's fields and relations, `SHA256SUMS` and `EXPORT.json`, whose `identifier` names this export.
+Every file is checked against its hash before the directory appears.
+
+```python
+about = site.export("plan", "/geometry")  # into a new or empty directory; revisions="all" adds revisions/TAG@N.md
+print(about["identifier"])  # e.g. 20261218T093000Z-3f9a1c2b7d4e5a60
+site.export("plan-next", "/geometry", unless=about["identifier"])  # None, downloading nothing, if unchanged
+site.export_info("/geometry")["identifier"]  # what an export would be now, without it
+```
 
 ## Proposing
 

@@ -19,8 +19,12 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import hashlib
+import io
 import json
 import os
+import shutil
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
@@ -34,7 +38,7 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
     import msvcrt
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "AtlasError",
@@ -151,6 +155,7 @@ class Site:
         params: Mapping[str, Any] | None = None,
         body: Any = None,
         headers: Mapping[str, str] | None = None,
+        raw: bool = False,
     ) -> tuple[Any, int, Any]:
         query = {k: _query_value(v) for k, v in (params or {}).items() if v is not None and v is not False}
         url = self.url + path + ("?" + urllib.parse.urlencode(query, safe=",:/") if query else "")
@@ -177,6 +182,8 @@ class Site:
             status, got, payload = error.code, error.headers, error.read()
         if got.get("Content-Encoding") == "gzip":
             payload = gzip.decompress(payload)
+        if raw and status < 400:
+            return payload, status, got
         text = payload.decode("utf-8")
         reply: Any = json.loads(text) if text and "json" in got.get("Content-Type", "") else text
         if status >= 400:
@@ -389,6 +396,43 @@ class Site:
         path) and the collections inside it; each with when, why and by whom."""
         return self.request("GET", "/removed.json", params={"collection": collection})
 
+    # Exporting a collection: plain files, pinned to one moment (the guide's "Exporting a collection").
+
+    def export_info(self, collection: int | str = "/", *, revisions: str = "current") -> dict:
+        """What an export of ``collection`` (a path or number) would be now, without it: its
+        ``identifier``, ``hash``, ``moment`` and counts."""
+        return self.request("GET", "/export.json", params={"collection": collection, "revisions": revisions})
+
+    def export(self, directory: str, collection: int | str = "/", *, revisions: str = "current", unless: str | None = None) -> dict | None:
+        """Exports ``collection`` (a path or number, with the collections inside it) into
+        ``directory``, which must be new or empty: ``items/TAG.md`` for each item, ``index.json``,
+        with ``revisions="all"`` every revision in ``revisions/``, ``SHA256SUMS`` and
+        ``EXPORT.json``. Every file is checked against ``SHA256SUMS`` and the identifier before the
+        directory appears, whole. Returns what ``EXPORT.json`` says (its ``identifier`` and more).
+
+        With ``unless`` (an identifier or hash from an earlier export), returns ``None`` without
+        downloading anything while the export would be the same."""
+        if os.path.exists(directory) and os.listdir(directory):
+            raise ValueError(f"{directory} isn't empty: export into a new or empty directory")
+        headers = {"Accept": "application/gzip"}
+        if unless:
+            headers["If-None-Match"] = f'"{unless}"'
+        archive, status, _got = self._send("GET", "/export.tar.gz", params={"collection": collection, "revisions": revisions}, headers=headers, raw=True)
+        if status == 304:
+            return None
+        parent = os.path.dirname(os.path.abspath(directory))
+        os.makedirs(parent, exist_ok=True)
+        unpacked = tempfile.mkdtemp(prefix=".export-", dir=parent)
+        try:
+            about = _unpack_export(archive, unpacked)
+            if os.path.exists(directory):
+                os.rmdir(directory)
+            os.rename(unpacked, directory)
+        except BaseException:
+            shutil.rmtree(unpacked, ignore_errors=True)
+            raise
+        return about
+
     # Problems with the engine itself, on sites that take reports of them (the guide says so).
 
     def engine_issues(self, *, status: str | None = None, q: str | None = None) -> dict:
@@ -452,6 +496,41 @@ def _proposal_body(changes: Mapping[str, Any] | Iterable[Mapping[str, Any]], tit
     if description is not None:
         body["description"] = description
     return body
+
+
+def _unpack_export(archive: bytes, into: str) -> dict:
+    """Unpacks an export's archive into ``into`` (only plain files and folders, inside it) and
+    checks it: every file listed in SHA256SUMS with its hash, nothing else but EXPORT.json, and
+    the hash of SHA256SUMS the one EXPORT.json and its identifier name. Returns EXPORT.json."""
+    files: dict[str, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        for member in tar:
+            name = member.name
+            parts = name.rstrip("/").split("/")
+            if name.startswith("/") or any(part in ("", ".", "..") for part in parts) or not (member.isfile() or member.isdir()):
+                raise ValueError(f"The export holds an entry it shouldn't: {name!r}")
+            if member.isfile():
+                files[name] = tar.extractfile(member).read()  # type: ignore[union-attr]
+    about = json.loads(files["EXPORT.json"])
+    sums = files["SHA256SUMS"]
+    listed = {}
+    for line in sums.decode("utf-8").splitlines():
+        digest, _, name = line.partition("  ")
+        listed[name] = digest
+    if set(listed) != set(files) - {"EXPORT.json", "SHA256SUMS"}:
+        raise ValueError("The export's files don't match its SHA256SUMS")
+    for name, digest in listed.items():
+        if hashlib.sha256(files[name]).hexdigest() != digest:
+            raise ValueError(f"{name} doesn't match its SHA-256 in SHA256SUMS")
+    whole = hashlib.sha256(sums).hexdigest()
+    if whole != about["hash"] or not about["identifier"].endswith("-" + whole[:16]):
+        raise ValueError("SHA256SUMS doesn't match the export's hash and identifier")
+    for name, content in files.items():
+        path = os.path.join(into, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as file:
+            file.write(content)
+    return about
 
 
 class Mirror:
